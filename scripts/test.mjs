@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import {rows,brands,defaultWeights} from '../app/data.js';
+import {parseQuery,filterRows,emptyFilters,similarity,score} from '../app/logic.js';
+const defaults={q:'',group:'all',sub:'',weights:defaultWeights,sort:'relevance',filters:emptyFilters()};
+assert(brands.length>=60);assert(rows.length>=100);
+assert(filterRows(rows,{...defaults,q:'나이키이'})[0].name==='나이키');
+assert(filterRows(rows,{...defaults,q:'adiddas'})[0].name==='아디다스');
+assert(filterRows(rows,{...defaults,q:'ㄴㅇㅋ'})[0].name==='나이키');
+const p=parseQuery('15만원 이하 평점 4.5 이상 신발 판매량 5000개 이상');
+assert.equal(p.filters.price,150000);assert.equal(p.filters.rating,4.5);assert.equal(p.filters.sales,5000);
+const results=filterRows(rows,{...defaults,q:'평점 4.5 이상 러닝화',group:'shoes'});
+assert(results.length>0);assert(results.every(r=>r.rating>=4.5));
+assert(filterRows(rows,{...defaults,group:'beauty'}).every(r=>r.group==='beauty'));
+const nike=rows.filter(r=>r.name==='나이키');assert(new Set(nike.map(r=>score(r))).size>1);
+assert.equal(score(nike[0],[0,0,0,0]),null);
+assert.equal(filterRows(rows,{...defaults,filters:{...emptyFilters(),sales:999999999}}).length,0);
+console.log('All demo dataset, typo, initial, condition parsing, score, and filter tests passed.');
+import {apparelRecommendation,shoeRecommendation,parseShoeQuery,parseNutritionQuery,nutritionInitial,nutritionResults,nutrient,foods} from '../app/personal.js';
+let fit=apparelRecommendation({brand:'nike',chart:'men',category:'top',chest:'97',waist:'82',height:'175',weight:'70',feature:'shoulders',fit:'regular'});
+assert.equal(fit.best.size,'L');
+assert(fit.notes.some(x=>x.includes('어깨')));
+assert(apparelRecommendation({brand:'hm',chart:'women',category:'bottom',hip:'95'}).error);
+assert(apparelRecommendation({brand:'nike',chart:'men',category:'top',chest:''}).error);
+let shoe=parseShoeQuery('나이키 275는 딱 맞는데 아디다스는 몇 사이즈?');
+assert.equal(shoe.from,'nike');assert.equal(shoe.to,'adidas');assert.equal(shoe.size,275);
+let suggested=shoeRecommendation({...shoe,foot:'',width:'wide',fit:'normal',use:'running'});
+assert.equal(suggested.preferred.label,275);
+assert(suggested.notes.some(x=>x.includes('와이드')));
+assert.equal(shoeRecommendation({...shoe,foot:'272'}).preferred.label,285);
+assert(shoeRecommendation({...shoe,size:123,foot:''}).error);
+const n=parseNutritionQuery('단백질 10g 이상 탄수화물 20g 이하');
+assert.equal(n.proteinMin,'10');assert.equal(n.carbMax,'20');
+const filtered=nutritionResults(n).rows;
+assert(filtered.length>0);assert(filtered.every(x=>x.values.protein>=10&&x.values.carb!==null&&x.values.carb<=20));
+assert(!filtered.some(x=>x.id==='dongwon'));
+const ml=nutritionResults({...nutritionInitial(),basis:'ml100'}).rows;
+assert(ml.every(x=>x.unit==='mL'));
+assert.equal(nutrient(foods.find(f=>f.id==='maeil-soy'),'protein','ml100'),4.74);
+assert(nutritionResults({...nutritionInitial(),proteinMin:'20',proteinMax:'10'}).error);
+console.log('Size charts, natural-language shoe transfer, nutrition units, ranges and missing values passed.');
+
+import {analyzeDetail,renderBrandDetail,renderFoodDetail,brandDetailActions} from '../app/detail.js';
+for(const row of rows){
+ const d=analyzeDetail(row,defaultWeights);
+ assert.equal(d.total,score(row,defaultWeights));
+ assert(d.rank>=1&&d.rank<=d.peers.length);
+ assert(d.ranked.every(x=>x.row.sub===row.sub));
+ assert(Math.abs(d.components.reduce((a,b)=>a+b.contribution,0)-d.total)<=.051);
+ assert(d.others.every(x=>x.row.brandId===row.brandId));
+ const html=renderBrandDetail(row,defaultWeights);
+ assert(html.includes('분야 평균과 비교')&&html.includes('시연용 정보')&&html.includes('구매 전 확인할 항목'));
+ assert(!html.includes('NaN'));
+ const actions=brandDetailActions(row,{compare:[],favorites:[]});
+ assert(actions.includes('data-act="close-modal"'));
+}
+assert.equal(analyzeDetail(rows[0],[0,0,0,0]).total,null);
+assert(!renderBrandDetail(rows[0],[0,0,0,0]).includes('NaN'));
+for(const food of foods){
+ const html=renderFoodDetail(food,food.unit==='g'?'g100':'ml100');
+ assert(html.includes('영양성분 상세표')&&html.includes('제조사 원본 영양표'));
+ assert(!html.includes('NaN'));
+}
+assert(renderFoodDetail(foods.find(f=>f.id==='dongwon'),'g100').includes('<td>—</td>'));
+console.log('All '+rows.length+' brand detail models and '+foods.length+' nutrition detail templates passed.');
